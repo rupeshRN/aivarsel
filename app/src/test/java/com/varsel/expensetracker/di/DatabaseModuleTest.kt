@@ -49,11 +49,11 @@ class DatabaseModuleTest {
     }
 
     @Test
-    fun `sqlcipher 4_15_0 1-arg factory defaults minimumSupportedVersion to 0`() {
+    fun `sqlcipher 4_22_0 1-arg factory defaults minimumSupportedVersion to 0`() {
         val defaultFactory = SupportOpenHelperFactory("test-passphrase".toByteArray())
         val minSupportedVersion = readMinimumSupportedVersion(defaultFactory)
         assertEquals(
-            "Expected sqlcipher-android 4.15.0 1-arg constructor to default mMinimumSupportedVersion to 0",
+            "Expected sqlcipher-android 4.22.0 1-arg constructor to default mMinimumSupportedVersion to 0",
             0,
             minSupportedVersion
         )
