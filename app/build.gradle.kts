@@ -35,7 +35,11 @@ require(computedVersionCode > 6) {
 
 android {
     namespace = "com.varsel.expensetracker"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.varsel.expensetracker"
