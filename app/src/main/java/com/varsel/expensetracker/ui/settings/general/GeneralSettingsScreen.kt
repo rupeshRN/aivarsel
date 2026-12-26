@@ -213,6 +213,51 @@ fun GeneralSettingsScreen(
                 )
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 4. Custom Calculator Keypad Toggle Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        viewModel.setUseCustomNumericKeypad(!generalConfig.useCustomNumericKeypad)
+                    }
+                    .padding(vertical = 12.dp)
+                    .testTag("custom_numeric_keypad_row"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Calculate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
+
+                Spacer(modifier = Modifier.width(20.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Custom Calculator Keypad",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Use built-in math keypad for numeric fields",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Switch(
+                    checked = generalConfig.useCustomNumericKeypad,
+                    onCheckedChange = { viewModel.setUseCustomNumericKeypad(it) },
+                    modifier = Modifier.testTag("custom_numeric_keypad_switch")
+                )
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
         }
     }

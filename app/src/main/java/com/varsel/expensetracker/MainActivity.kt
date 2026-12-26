@@ -147,6 +147,9 @@ class MainActivity : FragmentActivity() {
                     it.route == currentRoute
                 } ?: AppDestination.fromRoute(currentRoute)
 
+                com.varsel.expensetracker.ui.components.keypad.NumericKeypadHost(
+                    enabled = generalConfig.useCustomNumericKeypad
+                ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AppShell(
                         currentDestination = currentDestination,
@@ -188,6 +191,7 @@ class MainActivity : FragmentActivity() {
                             )
                         }
                     )
+                }
                 }
             }
         }

@@ -83,7 +83,8 @@ data class GeneralConfig(
     val homeBannerShowGreeting: Boolean = true,
     val homeBannerShowStatus: Boolean = true,
     val homeLoansFilter: String = "ALL",
-    val hideBalance: Boolean = false
+    val hideBalance: Boolean = false,
+    val useCustomNumericKeypad: Boolean = true
 )
 
 object GeneralPreferenceKeys {
@@ -106,6 +107,7 @@ object GeneralPreferenceKeys {
     val HOME_BANNER_SHOW_STATUS = booleanPreferencesKey("home_banner_show_status")
     val HOME_LOANS_FILTER = stringPreferencesKey("home_loans_filter")
     val HIDE_BALANCE = booleanPreferencesKey("hide_balance")
+    val USE_CUSTOM_NUMERIC_KEYPAD = booleanPreferencesKey("use_custom_numeric_keypad")
 }
 
 @Singleton
@@ -207,6 +209,7 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
         val bannerStatus = prefs[GeneralPreferenceKeys.HOME_BANNER_SHOW_STATUS] ?: true
         val loansFilter = prefs[GeneralPreferenceKeys.HOME_LOANS_FILTER] ?: "ALL"
         val hideBalance = prefs[GeneralPreferenceKeys.HIDE_BALANCE] ?: false
+        val useCustomNumericKeypad = prefs[GeneralPreferenceKeys.USE_CUSTOM_NUMERIC_KEYPAD] ?: true
 
         GeneralConfig(
             biometricTimeout = timeout,
@@ -227,7 +230,8 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
             homeBannerShowGreeting = bannerGreeting,
             homeBannerShowStatus = bannerStatus,
             homeLoansFilter = loansFilter,
-            hideBalance = hideBalance
+            hideBalance = hideBalance,
+            useCustomNumericKeypad = useCustomNumericKeypad
         )
     }
 
@@ -348,6 +352,12 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
     suspend fun setHideBalance(hidden: Boolean) {
         context.generalDataStore.edit { prefs ->
             prefs[GeneralPreferenceKeys.HIDE_BALANCE] = hidden
+        }
+    }
+
+    suspend fun setUseCustomNumericKeypad(enabled: Boolean) {
+        context.generalDataStore.edit { prefs ->
+            prefs[GeneralPreferenceKeys.USE_CUSTOM_NUMERIC_KEYPAD] = enabled
         }
     }
 }
