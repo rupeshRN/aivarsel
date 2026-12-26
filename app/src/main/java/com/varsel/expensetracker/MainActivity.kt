@@ -28,8 +28,19 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import android.content.Intent
+import android.view.WindowManager
+import com.varsel.expensetracker.data.local.dao.TransactionDao
+import com.varsel.expensetracker.ui.transaction.components.ManualEntryMode
 import com.varsel.expensetracker.util.notification.NotificationHelper
 import com.varsel.expensetracker.util.notification.NotificationReminderManager
+import com.varsel.expensetracker.util.shortcut.QuickActionRouter
+import com.varsel.expensetracker.util.shortcut.QuickLaunchAction
+import com.varsel.expensetracker.util.widget.SpendingWidgetCalculator
+import com.varsel.expensetracker.util.widget.WidgetSnapshotStore
+import com.varsel.expensetracker.widget.SpendingWidgetProvider
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -48,10 +59,14 @@ class MainActivity : FragmentActivity() {
     lateinit var biometricAuthManager: BiometricAuthManager
 
     @Inject
+    lateinit var transactionDao: TransactionDao
+
+    @Inject
     lateinit var notificationReminderManager: NotificationReminderManager
 
     private var currentTimeout = com.varsel.expensetracker.data.preference.BiometricTimeout.OFF
     private var pendingNavigationRoute by mutableStateOf<String?>(null)
+    private var pendingQuickAction by mutableStateOf<QuickLaunchAction?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,9 +76,12 @@ class MainActivity : FragmentActivity() {
         notificationReminderManager.scheduleDailyAlarm()
         notificationReminderManager.checkAndTriggerReminders()
 
-        // Capture incoming notification routing if any
+        // Capture incoming notification routing or launcher shortcut/widget action
         intent?.getStringExtra(NotificationHelper.EXTRA_NAVIGATE_TO)?.let {
             pendingNavigationRoute = it
+        }
+        QuickActionRouter.parseAction(intent)?.let {
+            pendingQuickAction = it
         }
 
         // Read fast synchronous preference on launch
@@ -86,6 +104,26 @@ class MainActivity : FragmentActivity() {
                 if (config.biometricTimeout == com.varsel.expensetracker.data.preference.BiometricTimeout.OFF) {
                     biometricAuthManager.unlockManually()
                 }
+                applyScreenPrivacy(config.screenPrivacyEnabled)
+            }
+        }
+
+        // Keep Home Screen Quick-Add Widget synchronized with transactions and Hide Balance state
+        lifecycleScope.launch {
+            combine(
+                transactionDao.getAllTransactions(),
+                generalPreferencesRepository.generalConfig.map { it.hideBalance }.distinctUntilChanged()
+            ) { transactions, hideBalance ->
+                val (monthSpend, todaySpend) = SpendingWidgetCalculator.calculate(transactions)
+                Triple(monthSpend, todaySpend, hideBalance)
+            }.collect { (monthSpend, todaySpend, hideBalance) ->
+                WidgetSnapshotStore.save(
+                    context = this@MainActivity,
+                    monthSpend = monthSpend,
+                    todaySpend = todaySpend,
+                    hideBalance = hideBalance
+                )
+                SpendingWidgetProvider.updateAll(this@MainActivity)
             }
         }
 
@@ -122,11 +160,47 @@ class MainActivity : FragmentActivity() {
                 val navController = rememberNavController()
 
                 // Automatic navigation when launched or resumed from a notification
-                LaunchedEffect(pendingNavigationRoute) {
+                LaunchedEffect(pendingNavigationRoute, isLocked) {
                     val route = pendingNavigationRoute
-                    if (!route.isNullOrBlank()) {
+                    if (!isLocked && !route.isNullOrBlank()) {
                         pendingNavigationRoute = null
                         navController.navigate(route)
+                    }
+                }
+
+                // Lock-aware routing for launcher shortcuts and Home Screen Widget quick-add actions
+                var pendingQuickAddMode by remember { mutableStateOf<ManualEntryMode?>(null) }
+                LaunchedEffect(pendingQuickAction, isLocked) {
+                    val action = pendingQuickAction
+                    if (!isLocked && action != null) {
+                        pendingQuickAction = null
+                        when (action) {
+                            QuickLaunchAction.ADD_EXPENSE -> {
+                                navController.navigate(AppDestination.Home.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                pendingQuickAddMode = ManualEntryMode.EXPENSE
+                            }
+                            QuickLaunchAction.ADD_INCOME -> {
+                                navController.navigate(AppDestination.Home.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                pendingQuickAddMode = ManualEntryMode.INCOME
+                            }
+                            QuickLaunchAction.IMPORT_STATEMENT -> {
+                                navController.navigate("import_statement") {
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
                     }
                 }
                 val backStackEntry by navController.currentBackStackEntryAsState()
@@ -174,7 +248,9 @@ class MainActivity : FragmentActivity() {
                                 if (!loading) {
                                     isInitialLoading = false
                                 }
-                            }
+                            },
+                            pendingQuickAddMode = pendingQuickAddMode,
+                            onConsumeQuickAddMode = { pendingQuickAddMode = null }
                         )
                     }
 
@@ -202,6 +278,17 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         intent.getStringExtra(NotificationHelper.EXTRA_NAVIGATE_TO)?.let {
             pendingNavigationRoute = it
+        }
+        QuickActionRouter.parseAction(intent)?.let {
+            pendingQuickAction = it
+        }
+    }
+
+    private fun applyScreenPrivacy(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 

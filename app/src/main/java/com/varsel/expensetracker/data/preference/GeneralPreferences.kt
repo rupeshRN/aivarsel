@@ -84,7 +84,8 @@ data class GeneralConfig(
     val homeBannerShowStatus: Boolean = true,
     val homeLoansFilter: String = "ALL",
     val hideBalance: Boolean = false,
-    val useCustomNumericKeypad: Boolean = true
+    val useCustomNumericKeypad: Boolean = true,
+    val screenPrivacyEnabled: Boolean = false
 )
 
 object GeneralPreferenceKeys {
@@ -108,6 +109,7 @@ object GeneralPreferenceKeys {
     val HOME_LOANS_FILTER = stringPreferencesKey("home_loans_filter")
     val HIDE_BALANCE = booleanPreferencesKey("hide_balance")
     val USE_CUSTOM_NUMERIC_KEYPAD = booleanPreferencesKey("use_custom_numeric_keypad")
+    val SCREEN_PRIVACY_ENABLED = booleanPreferencesKey("screen_privacy_enabled")
 }
 
 @Singleton
@@ -210,6 +212,7 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
         val loansFilter = prefs[GeneralPreferenceKeys.HOME_LOANS_FILTER] ?: "ALL"
         val hideBalance = prefs[GeneralPreferenceKeys.HIDE_BALANCE] ?: false
         val useCustomNumericKeypad = prefs[GeneralPreferenceKeys.USE_CUSTOM_NUMERIC_KEYPAD] ?: true
+        val screenPrivacyEnabled = prefs[GeneralPreferenceKeys.SCREEN_PRIVACY_ENABLED] ?: false
 
         GeneralConfig(
             biometricTimeout = timeout,
@@ -231,7 +234,8 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
             homeBannerShowStatus = bannerStatus,
             homeLoansFilter = loansFilter,
             hideBalance = hideBalance,
-            useCustomNumericKeypad = useCustomNumericKeypad
+            useCustomNumericKeypad = useCustomNumericKeypad,
+            screenPrivacyEnabled = screenPrivacyEnabled
         )
     }
 
@@ -358,6 +362,12 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
     suspend fun setUseCustomNumericKeypad(enabled: Boolean) {
         context.generalDataStore.edit { prefs ->
             prefs[GeneralPreferenceKeys.USE_CUSTOM_NUMERIC_KEYPAD] = enabled
+        }
+    }
+
+    suspend fun setScreenPrivacyEnabled(enabled: Boolean) {
+        context.generalDataStore.edit { prefs ->
+            prefs[GeneralPreferenceKeys.SCREEN_PRIVACY_ENABLED] = enabled
         }
     }
 }
