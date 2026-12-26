@@ -85,7 +85,9 @@ data class GeneralConfig(
     val homeLoansFilter: String = "ALL",
     val hideBalance: Boolean = false,
     val useCustomNumericKeypad: Boolean = true,
-    val screenPrivacyEnabled: Boolean = false
+    val screenPrivacyEnabled: Boolean = false,
+    val hasCompletedWelcome: Boolean = false,
+    val lastSeenVersionCode: Int = 0
 )
 
 object GeneralPreferenceKeys {
@@ -110,6 +112,8 @@ object GeneralPreferenceKeys {
     val HIDE_BALANCE = booleanPreferencesKey("hide_balance")
     val USE_CUSTOM_NUMERIC_KEYPAD = booleanPreferencesKey("use_custom_numeric_keypad")
     val SCREEN_PRIVACY_ENABLED = booleanPreferencesKey("screen_privacy_enabled")
+    val HAS_COMPLETED_WELCOME = booleanPreferencesKey("has_completed_welcome")
+    val LAST_SEEN_VERSION_CODE = androidx.datastore.preferences.core.intPreferencesKey("last_seen_version_code")
 }
 
 @Singleton
@@ -213,6 +217,8 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
         val hideBalance = prefs[GeneralPreferenceKeys.HIDE_BALANCE] ?: false
         val useCustomNumericKeypad = prefs[GeneralPreferenceKeys.USE_CUSTOM_NUMERIC_KEYPAD] ?: true
         val screenPrivacyEnabled = prefs[GeneralPreferenceKeys.SCREEN_PRIVACY_ENABLED] ?: false
+        val hasCompletedWelcome = prefs[GeneralPreferenceKeys.HAS_COMPLETED_WELCOME] ?: false
+        val lastSeenVersionCode = prefs[GeneralPreferenceKeys.LAST_SEEN_VERSION_CODE] ?: 0
 
         GeneralConfig(
             biometricTimeout = timeout,
@@ -235,7 +241,9 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
             homeLoansFilter = loansFilter,
             hideBalance = hideBalance,
             useCustomNumericKeypad = useCustomNumericKeypad,
-            screenPrivacyEnabled = screenPrivacyEnabled
+            screenPrivacyEnabled = screenPrivacyEnabled,
+            hasCompletedWelcome = hasCompletedWelcome,
+            lastSeenVersionCode = lastSeenVersionCode
         )
     }
 
@@ -368,6 +376,20 @@ val pinnedAccs = if (!pinnedAccsRaw.isNullOrBlank()) {
     suspend fun setScreenPrivacyEnabled(enabled: Boolean) {
         context.generalDataStore.edit { prefs ->
             prefs[GeneralPreferenceKeys.SCREEN_PRIVACY_ENABLED] = enabled
+        }
+    }
+
+    suspend fun completeWelcome(versionCode: Int) {
+        context.generalDataStore.edit { prefs ->
+            prefs[GeneralPreferenceKeys.HAS_COMPLETED_WELCOME] = true
+            prefs[GeneralPreferenceKeys.LAST_SEEN_VERSION_CODE] = versionCode
+        }
+    }
+
+    suspend fun markVersionSeen(versionCode: Int) {
+        context.generalDataStore.edit { prefs ->
+            prefs[GeneralPreferenceKeys.HAS_COMPLETED_WELCOME] = true
+            prefs[GeneralPreferenceKeys.LAST_SEEN_VERSION_CODE] = versionCode
         }
     }
 }

@@ -3,8 +3,15 @@ package com.varsel.expensetracker
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
@@ -38,6 +45,10 @@ import com.varsel.expensetracker.util.shortcut.QuickLaunchAction
 import com.varsel.expensetracker.util.widget.SpendingWidgetCalculator
 import com.varsel.expensetracker.util.widget.WidgetSnapshotStore
 import com.varsel.expensetracker.widget.SpendingWidgetProvider
+import com.varsel.expensetracker.ui.changelog.WhatsNewBottomSheet
+import com.varsel.expensetracker.ui.welcome.WelcomeScreen
+import com.varsel.expensetracker.util.launch.LaunchGateDecision
+import com.varsel.expensetracker.util.launch.LaunchGateEvaluator
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -133,11 +144,39 @@ class MainActivity : FragmentActivity() {
             val appearanceConfig by appearanceRepository.appearanceConfig.collectAsState(
                 initial = AppearanceConfig()
             )
-            val generalConfig by generalPreferencesRepository.generalConfig.collectAsState(
-                initial = GeneralConfig()
+            val loadedGeneralConfig by generalPreferencesRepository.generalConfig.collectAsState(
+                initial = null
             )
+            val generalConfig = loadedGeneralConfig ?: GeneralConfig()
             val isLocked by biometricAuthManager.isLocked.collectAsState()
             var authErrorMessage by remember { mutableStateOf<String?>(null) }
+            var launchDecision by remember { mutableStateOf<LaunchGateDecision?>(null) }
+            val scope = rememberCoroutineScope()
+
+            // Evaluate launch gate strictly once after the first real DataStore emission
+            // so returning users never briefly flash the Welcome screen.
+            LaunchedEffect(loadedGeneralConfig != null) {
+                val config = loadedGeneralConfig ?: return@LaunchedEffect
+                if (launchDecision != null) return@LaunchedEffect
+
+                val hasExistingData = if (!config.hasCompletedWelcome && config.lastSeenVersionCode == 0) {
+                    transactionDao.hasAnyTransactions()
+                } else {
+                    false
+                }
+
+                val decision = LaunchGateEvaluator.evaluate(
+                    hasCompletedWelcome = config.hasCompletedWelcome,
+                    lastSeenVersionCode = config.lastSeenVersionCode,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    hasExistingUserData = hasExistingData
+                )
+                if (decision is LaunchGateDecision.ShowChangelog && decision.isUpgradeFromLegacy) {
+                    // Mark welcome complete silently while leaving lastSeenVersionCode unset until dismissed
+                    generalPreferencesRepository.markVersionSeen(0)
+                }
+                launchDecision = decision
+            }
 
             // Auto-trigger biometric / credentials prompt when app is locked
             LaunchedEffect(isLocked) {
@@ -158,11 +197,12 @@ class MainActivity : FragmentActivity() {
                 amoledDark = appearanceConfig.amoledDark
             ) {
                 val navController = rememberNavController()
+                val isWelcomeActive = launchDecision is LaunchGateDecision.ShowWelcome
 
                 // Automatic navigation when launched or resumed from a notification
-                LaunchedEffect(pendingNavigationRoute, isLocked) {
+                LaunchedEffect(pendingNavigationRoute, isLocked, isWelcomeActive) {
                     val route = pendingNavigationRoute
-                    if (!isLocked && !route.isNullOrBlank()) {
+                    if (!isLocked && !isWelcomeActive && !route.isNullOrBlank()) {
                         pendingNavigationRoute = null
                         navController.navigate(route)
                     }
@@ -170,9 +210,9 @@ class MainActivity : FragmentActivity() {
 
                 // Lock-aware routing for launcher shortcuts and Home Screen Widget quick-add actions
                 var pendingQuickAddMode by remember { mutableStateOf<ManualEntryMode?>(null) }
-                LaunchedEffect(pendingQuickAction, isLocked) {
+                LaunchedEffect(pendingQuickAction, isLocked, isWelcomeActive) {
                     val action = pendingQuickAction
-                    if (!isLocked && action != null) {
+                    if (!isLocked && !isWelcomeActive && action != null) {
                         pendingQuickAction = null
                         when (action) {
                             QuickLaunchAction.ADD_EXPENSE -> {
@@ -214,7 +254,8 @@ class MainActivity : FragmentActivity() {
                 }
 
                 var isInitialLoading by remember { mutableStateOf(true) }
-                val showBottomBar = currentNavDestinations.any { it.route == currentRoute } &&
+                val showBottomBar = !isWelcomeActive &&
+                    currentNavDestinations.any { it.route == currentRoute } &&
                     !(currentRoute == AppDestination.Home.route && isInitialLoading)
 
                 val currentDestination = currentNavDestinations.firstOrNull {
@@ -251,6 +292,46 @@ class MainActivity : FragmentActivity() {
                             },
                             pendingQuickAddMode = pendingQuickAddMode,
                             onConsumeQuickAddMode = { pendingQuickAddMode = null }
+                        )
+                    }
+
+                    // Keep a solid background cover for the brief moment DataStore loads
+                    if (launchDecision == null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                        )
+                    }
+
+                    // Fresh-install Welcome overlay (always gated behind Biometric Lock)
+                    AnimatedVisibility(
+                        visible = !isLocked && isWelcomeActive,
+                        enter = fadeIn(animationSpec = tween(220)),
+                        exit = fadeOut(animationSpec = tween(260)) + scaleOut(targetScale = 0.96f, animationSpec = tween(260))
+                    ) {
+                        WelcomeScreen(
+                            onComplete = {
+                                launchDecision = LaunchGateDecision.None
+                                scope.launch {
+                                    generalPreferencesRepository.completeWelcome(BuildConfig.VERSION_CODE)
+                                }
+                            }
+                        )
+                    }
+
+                    // Update-only What's New bottom sheet (always gated behind Biometric Lock)
+                    val changelogDecision = launchDecision as? LaunchGateDecision.ShowChangelog
+                    if (!isLocked && changelogDecision != null) {
+                        WhatsNewBottomSheet(
+                            releases = changelogDecision.releases,
+                            isHistoryMode = false,
+                            onDismiss = {
+                                launchDecision = LaunchGateDecision.None
+                                scope.launch {
+                                    generalPreferencesRepository.markVersionSeen(BuildConfig.VERSION_CODE)
+                                }
+                            }
                         )
                     }
 
