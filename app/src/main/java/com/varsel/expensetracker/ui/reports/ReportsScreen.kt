@@ -20,11 +20,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.varsel.expensetracker.domain.engine.PayeeFilter
 import com.varsel.expensetracker.domain.engine.PayeeSummary
@@ -102,6 +105,39 @@ fun ReportsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+
+    var reopenDrillDownAfterNav by rememberSaveable { mutableStateOf(false) }
+    var hasPausedDrillDownForNav by rememberSaveable { mutableStateOf(false) }
+    var isClosingDrillDownForNav by remember { mutableStateOf(false) }
+
+    LaunchedEffect(reopenDrillDownAfterNav, lifecycleState) {
+        if (!reopenDrillDownAfterNav) return@LaunchedEffect
+        if (!lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+            hasPausedDrillDownForNav = true
+        } else if (hasPausedDrillDownForNav) {
+            reopenDrillDownAfterNav = false
+            hasPausedDrillDownForNav = false
+        }
+    }
+
+    val navigateFromDrillDown: (() -> Unit) -> Unit = { action ->
+        if (!isClosingDrillDownForNav) {
+            isClosingDrillDownForNav = true
+            scope.launch {
+                try {
+                    drillDownSheetState.hide()
+                    reopenDrillDownAfterNav = true
+                    hasPausedDrillDownForNav = false
+                    action()
+                } finally {
+                    isClosingDrillDownForNav = false
+                }
+            }
+        }
+    }
+
     val insightsFeedback = uiState.insightsFeedback
     LaunchedEffect(insightsFeedback?.id) {
         if (insightsFeedback != null) {
@@ -114,6 +150,23 @@ fun ReportsScreen(
                 viewModel.undoInsightsFeedback(insightsFeedback)
             } else {
                 viewModel.consumeInsightsFeedback()
+            }
+        }
+    }
+
+    val payeeFeedback = uiState.payeeFeedback
+    LaunchedEffect(payeeFeedback?.id) {
+        if (payeeFeedback != null) {
+            val canUndo = payeeFeedback.previousOverrides != null
+            val result = snackbarHostState.showSnackbar(
+                message = payeeFeedback.message,
+                actionLabel = if (canUndo) "Undo" else null,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed && canUndo) {
+                viewModel.undoPayeeFeedback(payeeFeedback)
+            } else {
+                viewModel.consumePayeeFeedback()
             }
         }
     }
@@ -268,20 +321,37 @@ fun ReportsScreen(
         )
     }
 
-    if (uiState.drillDownState.isVisible) {
+    if (uiState.drillDownState.isVisible && !reopenDrillDownAfterNav) {
+        val activeMergeCandidates = if (uiState.drillDownState.flow == ReportsFlow.EXPENSES) {
+            uiState.expensePayeeBreakdown.payees
+        } else {
+            uiState.incomePayeeBreakdown.payees
+        }
         CategoryDrillDownBottomSheet(
             state = uiState.drillDownState,
             sheetState = drillDownSheetState,
             onDismiss = {
                 scope.launch {
                     drillDownSheetState.hide()
+                    reopenDrillDownAfterNav = false
+                    hasPausedDrillDownForNav = false
                     viewModel.dismissCategoryDrillDown()
                 }
             },
             onSearchQueryChange = viewModel::updateDrillDownSearch,
             onSelectMonthFilter = viewModel::selectDrillDownMonthFilter,
-            onTransactionClick = onTransactionClick,
-            onFinancialEventClick = onFinancialEventClick
+            onTransactionClick = { transactionId ->
+                navigateFromDrillDown { onTransactionClick(transactionId) }
+            },
+            onFinancialEventClick = { eventLinkId ->
+                navigateFromDrillDown { onFinancialEventClick(eventLinkId) }
+            },
+            mergeCandidates = activeMergeCandidates,
+            onRenamePayee = viewModel::renameActivePayee,
+            onMergePayeeInto = viewModel::mergeActivePayeeInto,
+            onSetPayeeType = viewModel::setActivePayeeType,
+            onResetPayee = viewModel::resetActivePayeeOverrides,
+            onAssignUnrecognizedPayee = viewModel::assignUnrecognizedTransactionPayee
         )
     }
 }
